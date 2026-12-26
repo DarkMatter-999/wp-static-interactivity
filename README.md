@@ -11,7 +11,7 @@ The plugin replaces the WordPress native search and comment blocks with custom w
 - **Custom Search Slug** — Configurable URL (default `/search/`) backed by a real WordPress page.
 - **Live Comments** — Visitors read and submit comments directly via Supabase REST API.
 - **Comment Template** — Uses the active theme's comment block HTML, extracted at render time.
-- **Bidirectional Comment Sync** — Daily cron + manual sync keeps WordPress and Supabase in sync.
+- **Bidirectional Comment Sync** — Daily cron + manual sync keeps WordPress and Supabase in sync. Comments on password-protected posts stay in WordPress; a manual sync removes any already in Supabase.
 - **Status Sync** — Approve, hold, spam, or trash from WordPress admin; status updates propagate to Supabase.
 - **Post Sync** — Published posts are pushed to the search index on save (async, non-blocking). Password-protected posts are never indexed.
 - **Static Site Ready** — All dynamic operations happen client-side; no PHP required after export.

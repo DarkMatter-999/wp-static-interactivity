@@ -207,8 +207,20 @@ class Search {
 			$relative_featured_image_url = isset( $parsed_featured['path'] ) ? $parsed_featured['path'] : $featured_image_url;
 		}
 
+		$categories = array();
+		foreach ( get_the_category( $post->ID ) as $category ) {
+			$categories[] = array(
+				'name' => html_entity_decode( $category->name, ENT_QUOTES, 'UTF-8' ),
+				'slug' => $category->slug,
+				'url'  => wp_parse_url( get_category_link( $category->term_id ), PHP_URL_PATH ),
+			);
+		}
+
 		$row = array(
 			'post_id'            => $post->ID,
+			'post_type'          => $post->post_type,
+			'published_at'       => gmdate( 'Y-m-d\TH:i:s\Z', strtotime( $post->post_date_gmt . ' UTC' ) ),
+			'categories'         => $categories,
 			'title'              => $post->post_title,
 			'excerpt'            => wp_strip_all_tags( $post->post_excerpt ? $post->post_excerpt : wp_trim_words( $post->post_content, apply_filters( 'excerpt_length', 55 ) ) ),
 			'featured_image_url' => $relative_featured_image_url,
@@ -242,6 +254,11 @@ class Search {
 		$offset = isset( $_POST['offset'] ) ? intval( $_POST['offset'] ) : 0;
 
 		if ( 0 === $offset ) {
+			$version = Schema::current_version();
+			if ( is_wp_error( $version ) || $version < Schema::latest_version() ) {
+				wp_send_json_error( 'Run the pending database SQL first (see Database Schema).' );
+			}
+
 			if ( get_transient( 'dm_si_replace_index_lock' ) ) {
 				wp_send_json_error( 'A search index rebuild is already in progress. Please wait for it to finish.' );
 			}
@@ -355,22 +372,7 @@ class Search {
 				$saved_post_count = $GLOBALS['wp_query']->post_count;
 				$saved_max_pages  = $GLOBALS['wp_query']->max_num_pages;
 
-				$template_post    = self::get_dummy_post();
-				$posts_with_thumb = get_posts(
-					array(
-						'post_type'      => self::SYNCED_POST_TYPES,
-						'post_status'    => 'publish',
-						'posts_per_page' => 1,
-						'meta_key'       => '_thumbnail_id', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- intentional: only need one post with a thumbnail to use as a template.
-						'fields'         => 'ids',
-					)
-				);
-				if ( ! empty( $posts_with_thumb ) ) {
-					$real_post = get_post( reset( $posts_with_thumb ) );
-					if ( $real_post ) {
-						$template_post = $real_post;
-					}
-				}
+				$template_post  = self::get_sample_post();
 				$template_posts = array( $template_post );
 
 				$GLOBALS['wp_query']->posts         = $template_posts;
@@ -378,12 +380,16 @@ class Search {
 				$GLOBALS['wp_query']->max_num_pages = 1;
 
 				remove_action( 'render_block', array( $this, 'override_search_loop' ), 10 );
+				add_filter( 'render_block_core/post-date', array( $this, 'mark_date_block' ), 10, 2 );
+				add_filter( 'render_block_core/post-terms', array( $this, 'mark_terms_block' ), 10, 2 );
 
 				try {
 					$query_block   = new \WP_Block( $block );
 					$template_html = $query_block->render();
 				} finally {
 					add_action( 'render_block', array( $this, 'override_search_loop' ), 10, 2 );
+					remove_filter( 'render_block_core/post-date', array( $this, 'mark_date_block' ), 10 );
+					remove_filter( 'render_block_core/post-terms', array( $this, 'mark_terms_block' ), 10 );
 
 					$GLOBALS['wp_query']->posts         = $saved_posts;
 					$GLOBALS['wp_query']->post_count    = $saved_post_count;
@@ -414,6 +420,83 @@ class Search {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * Record a Date block's format, so the browser can write each result's date.
+	 * A modified date is left unmarked: the index does not hold it.
+	 *
+	 * @param string $block_content Rendered block.
+	 * @param array  $block         Parsed block.
+	 *
+	 * @return string
+	 */
+	public function mark_date_block( $block_content, $block ) {
+		$attrs = $block['attrs'];
+		$field = $attrs['metadata']['bindings']['datetime']['args']['field'] ?? $attrs['displayType'] ?? 'date';
+
+		if ( 'modified' === $field ) {
+			return $block_content;
+		}
+
+		$format = empty( $attrs['format'] ) ? get_option( 'date_format' ) : $attrs['format'];
+
+		return self::set_first_tag_attribute( $block_content, 'data-dmsi-format', $format );
+	}
+
+	/**
+	 * Record a Terms block's separator.
+	 *
+	 * @param string $block_content Rendered block.
+	 * @param array  $block         Parsed block.
+	 *
+	 * @return string
+	 */
+	public function mark_terms_block( $block_content, $block ) {
+		$separator = empty( $block['attrs']['separator'] ) ? ' ' : $block['attrs']['separator'];
+
+		return self::set_first_tag_attribute( $block_content, 'data-dmsi-separator', $separator );
+	}
+
+	/**
+	 * Set an attribute on the first tag of a block's markup.
+	 *
+	 * @param string $html  Block markup.
+	 * @param string $name  Attribute name.
+	 * @param string $value Attribute value.
+	 *
+	 * @return string
+	 */
+	private static function set_first_tag_attribute( $html, $name, $value ) {
+		$tags = new \WP_HTML_Tag_Processor( $html );
+		if ( $tags->next_tag() ) {
+			$tags->set_attribute( $name, $value );
+		}
+		return $tags->get_updated_html();
+	}
+
+	/**
+	 * The post whose rendered markup is copied for every result. A post with a
+	 * featured image is best, so the copy has every element to fill.
+	 *
+	 * @return \WP_Post
+	 */
+	private static function get_sample_post() {
+		foreach ( self::SYNCED_POST_TYPES as $post_type ) {
+			$posts = get_posts(
+				array(
+					'post_type'      => $post_type,
+					'post_status'    => 'publish',
+					'posts_per_page' => 1,
+					'meta_key'       => '_thumbnail_id', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- only one post is needed.
+				)
+			);
+			if ( $posts ) {
+				return $posts[0];
+			}
+		}
+
+		return self::get_dummy_post();
 	}
 
 	/**

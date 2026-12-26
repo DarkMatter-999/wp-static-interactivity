@@ -1,13 +1,6 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { emit, whenDocumentReady } from './lib/hooks';
-
-interface SearchResult {
-	post_id: number;
-	title: string;
-	excerpt: string;
-	featured_image_url: string | null;
-	permalink: string;
-}
+import { fillResult, type SearchResult } from './lib/result-fields';
 
 class SearchIsland extends HTMLElement {
 	private template: HTMLTemplateElement | null;
@@ -253,35 +246,7 @@ class SearchIsland extends HTMLElement {
 		items.forEach( ( result ) => {
 			const clone = itemTemplate.cloneNode( true ) as HTMLElement;
 
-			const titleLinks = clone.querySelectorAll( 'h2 a, h3 a' );
-			titleLinks.forEach( ( a ) => {
-				( a as HTMLAnchorElement ).href = result.permalink;
-				( a as HTMLAnchorElement ).textContent = result.title;
-			} );
-
-			const excerpts = clone.querySelectorAll(
-				'.wp-block-post-excerpt__excerpt'
-			);
-			excerpts.forEach( ( p ) => {
-				p.textContent = result.excerpt || '';
-			} );
-
-			const figures = clone.querySelectorAll(
-				'.wp-block-post-featured-image'
-			);
-			figures.forEach( ( figure ) => {
-				if ( result.featured_image_url ) {
-					const img = figure.querySelector( 'img' );
-					if ( img ) {
-						img.src = result.featured_image_url;
-						img.srcset = '';
-						img.style.display = '';
-						figure.style.display = '';
-					}
-				} else {
-					figure.remove();
-				}
-			} );
+			fillResult( clone, result );
 
 			emit( this, 'search:item', { item: clone, result } );
 			postList.appendChild( clone );

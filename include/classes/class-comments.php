@@ -285,7 +285,13 @@ class Comments {
 				remove_filter( 'comments_pre_query', $filter_callback );
 			}
 
-			self::$template = $template_html;
+			/**
+			 * Filters the markup the browser copies for the comments.
+			 *
+			 * @param string $template_html Rendered comments block with one sample comment.
+			 * @param int    $post_id       Post the comments belong to.
+			 */
+			self::$template = apply_filters( 'dm_si_comments_template_html', $template_html, $post_id );
 
 			ob_start();
 			?>

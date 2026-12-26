@@ -131,6 +131,42 @@ Rendered on singular posts where comments are open. Features:
 - Inline comment submission (status: pending)
 - No page reload for any operation
 
+## Extending
+
+Themes and plugins can change what is indexed and how results and comments look.
+
+### PHP filters
+
+| Filter | Value | Extra arguments |
+|---|---|---|
+| `dm_si_search_index_row` | Row written to `search_index`. New keys need matching columns. | `WP_Post $post` |
+| `dm_si_search_template_html` | Markup copied for each search result | `array $block` |
+| `dm_si_comments_template_html` | Markup copied for the comments | `int $post_id` |
+| `dm_si_client_settings` | Settings printed for the browser. Public, so no secrets. | |
+
+### Browser events
+
+Events bubble to `document`. Module and deferred scripts can listen at their top level. For a cancelable event, `event.preventDefault()` stops the plugin's default output so you can write your own into `detail.container` (or `detail.element`).
+
+| Event | `event.detail` | Cancelable |
+|---|---|---|
+| `dmsi:search:title` | `query`, `element` | yes |
+| `dmsi:search:loading` | `container` | yes |
+| `dmsi:search:item` (suggestions too) | `item`, `result` | no |
+| `dmsi:search:results` | `query`, `results`, `total`, `page`, `container` | no |
+| `dmsi:search:empty` | `query` (empty when nothing was searched), `container` | yes |
+| `dmsi:search:error` | `message`, `container` | yes |
+| `dmsi:comments:loading` | `container` | yes |
+| `dmsi:comments:item` | `item`, `comment` | no |
+| `dmsi:comments:render` | `comments` (the batch just added), `total`, `container` | no |
+| `dmsi:comments:error` | `message`, `container` | yes |
+
+```js
+document.addEventListener( 'dmsi:search:item', ( { detail } ) => {
+	detail.item.dataset.postId = detail.result.post_id;
+} );
+```
+
 ## Development
 
 ### Build

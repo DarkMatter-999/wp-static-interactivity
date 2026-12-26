@@ -1,4 +1,5 @@
 import { __, sprintf } from '@wordpress/i18n';
+import { emit, whenDocumentReady } from './lib/hooks';
 
 interface SearchResult {
 	post_id: number;
@@ -29,11 +30,12 @@ class SearchIsland extends HTMLElement {
 	}
 
 	async connectedCallback() {
+		await whenDocumentReady();
+
 		if ( ! this.config.supabase_url || ! this.config.supabase_anon_key ) {
-			this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-				'Search is not configured.',
-				'dm-static-interactivity'
-			) }</p></div>`;
+			this.showError(
+				__( 'Search is not configured.', 'dm-static-interactivity' )
+			);
 			return;
 		}
 
@@ -41,10 +43,10 @@ class SearchIsland extends HTMLElement {
 		const query = urlParams.get( 's' ) || urlParams.get( 'q' );
 
 		if ( ! query ) {
-			this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-				'Please enter a search term.',
-				'dm-static-interactivity'
-			) }</p></div>`;
+			this.showEmpty(
+				'',
+				__( 'Please enter a search term.', 'dm-static-interactivity' )
+			);
 			return;
 		}
 
@@ -55,7 +57,10 @@ class SearchIsland extends HTMLElement {
 		}
 
 		const queryTitle = document.querySelector( '.wp-block-query-title' );
-		if ( queryTitle ) {
+		if (
+			queryTitle &&
+			emit( this, 'search:title', { query, element: queryTitle }, true )
+		) {
 			queryTitle.textContent = sprintf(
 				/* translators: %s: the search query. */
 				__( 'Search results for: "%s"', 'dm-static-interactivity' ),
@@ -70,12 +75,34 @@ class SearchIsland extends HTMLElement {
 			.split( /\s+/ )
 			.filter( Boolean );
 
-		this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-			'Searching…',
-			'dm-static-interactivity'
-		) }</p></div>`;
+		this.showLoading();
 
 		await this.fetchPage( 0 );
+	}
+
+	private showLoading() {
+		const container = this.resultsContainer;
+		if ( emit( this, 'search:loading', { container }, true ) ) {
+			this.showMessage( __( 'Searching…', 'dm-static-interactivity' ) );
+		}
+	}
+
+	private showEmpty( query: string, message: string ) {
+		const container = this.resultsContainer;
+		if ( emit( this, 'search:empty', { query, container }, true ) ) {
+			this.showMessage( message );
+		}
+	}
+
+	private showError( message: string ) {
+		const container = this.resultsContainer;
+		if ( emit( this, 'search:error', { message, container }, true ) ) {
+			this.showMessage( message );
+		}
+	}
+
+	private showMessage( message: string ) {
+		this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ message }</p></div>`;
 	}
 
 	private async fetchPage( page: number ) {
@@ -131,10 +158,12 @@ class SearchIsland extends HTMLElement {
 			const results: SearchResult[] = await response.json();
 			await this.renderResults( results );
 		} catch ( error ) {
-			this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-				'An error occurred while searching.',
-				'dm-static-interactivity'
-			) }</p></div>`;
+			this.showError(
+				__(
+					'An error occurred while searching.',
+					'dm-static-interactivity'
+				)
+			);
 		}
 	}
 
@@ -167,30 +196,36 @@ class SearchIsland extends HTMLElement {
 		const wrapper = this.template.content.cloneNode( true );
 		const root = wrapper.children[ 0 ] as HTMLElement;
 		if ( ! root ) {
-			this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-				'An error occurred while searching.',
-				'dm-static-interactivity'
-			) }</p></div>`;
+			this.showError(
+				__(
+					'An error occurred while searching.',
+					'dm-static-interactivity'
+				)
+			);
 			return;
 		}
 		const postList =
 			root.querySelector( '.wp-block-post-template' ) ||
 			root.children[ 0 ];
 		if ( ! postList ) {
-			this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-				'An error occurred while searching.',
-				'dm-static-interactivity'
-			) }</p></div>`;
+			this.showError(
+				__(
+					'An error occurred while searching.',
+					'dm-static-interactivity'
+				)
+			);
 			return;
 		}
 		const itemTemplate =
 			postList.querySelector( '.wp-block-post' ) ||
 			( postList.children[ 0 ] as HTMLElement );
 		if ( ! itemTemplate ) {
-			this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-				'An error occurred while searching.',
-				'dm-static-interactivity'
-			) }</p></div>`;
+			this.showError(
+				__(
+					'An error occurred while searching.',
+					'dm-static-interactivity'
+				)
+			);
 			return;
 		}
 		postList.innerHTML = '';
@@ -200,6 +235,14 @@ class SearchIsland extends HTMLElement {
 		this.resultsContainer.appendChild( wrapper );
 
 		this.renderPagination();
+
+		emit( this, 'search:results', {
+			query: this.currentQuery,
+			results,
+			total: this.totalResults,
+			page: this.currentPage + 1,
+			container: this.resultsContainer,
+		} );
 	}
 
 	private renderPostItems(
@@ -240,15 +283,16 @@ class SearchIsland extends HTMLElement {
 				}
 			} );
 
+			emit( this, 'search:item', { item: clone, result } );
 			postList.appendChild( clone );
 		} );
 	}
 
 	private async renderNoResults() {
-		this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-			'No results found.',
-			'dm-static-interactivity'
-		) }</p></div>`;
+		this.showEmpty(
+			this.currentQuery,
+			__( 'No results found.', 'dm-static-interactivity' )
+		);
 
 		if ( this.config.enable_suggestions !== false ) {
 			const suggestions = await this.fetchSuggestions();
@@ -300,10 +344,7 @@ class SearchIsland extends HTMLElement {
 		prevBtn.disabled = this.currentPage === 0;
 		prevBtn.addEventListener( 'click', () => {
 			if ( this.currentPage > 0 ) {
-				this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-					'Searching…',
-					'dm-static-interactivity'
-				) }</p></div>`;
+				this.showLoading();
 				this.fetchPage( this.currentPage - 1 );
 				this.scrollIntoView( { behavior: 'smooth' } );
 			}
@@ -323,10 +364,7 @@ class SearchIsland extends HTMLElement {
 		nextBtn.disabled = this.currentPage >= totalPages - 1;
 		nextBtn.addEventListener( 'click', () => {
 			if ( this.currentPage < totalPages - 1 ) {
-				this.resultsContainer.innerHTML = `<div class="wp-block-group has-text-align-center" style="padding:2rem 0"><p>${ __(
-					'Searching…',
-					'dm-static-interactivity'
-				) }</p></div>`;
+				this.showLoading();
 				this.fetchPage( this.currentPage + 1 );
 				this.scrollIntoView( { behavior: 'smooth' } );
 			}

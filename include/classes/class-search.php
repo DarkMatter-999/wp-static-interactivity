@@ -207,13 +207,24 @@ class Search {
 			$relative_featured_image_url = isset( $parsed_featured['path'] ) ? $parsed_featured['path'] : $featured_image_url;
 		}
 
-		return array(
+		$row = array(
 			'post_id'            => $post->ID,
 			'title'              => $post->post_title,
 			'excerpt'            => wp_strip_all_tags( $post->post_excerpt ? $post->post_excerpt : wp_trim_words( $post->post_content, apply_filters( 'excerpt_length', 55 ) ) ),
 			'featured_image_url' => $relative_featured_image_url,
 			'permalink'          => $relative_permalink,
 		);
+
+		/**
+		 * Filters a row before it is written to the search index.
+		 *
+		 * A key added here needs a matching column in the search_index table,
+		 * or Supabase rejects the write.
+		 *
+		 * @param array    $row  Column => value.
+		 * @param \WP_Post $post The post being indexed.
+		 */
+		return apply_filters( 'dm_si_search_index_row', $row, $post );
 	}
 
 	/**
@@ -378,6 +389,14 @@ class Search {
 					$GLOBALS['wp_query']->post_count    = $saved_post_count;
 					$GLOBALS['wp_query']->max_num_pages = $saved_max_pages;
 				}
+
+				/**
+				 * Filters the markup the browser copies for each search result.
+				 *
+				 * @param string $template_html Rendered Query Loop with one sample post.
+				 * @param array  $block         The parsed Query Loop block.
+				 */
+				$template_html = apply_filters( 'dm_si_search_template_html', $template_html, $block );
 
 				ob_start();
 				?>

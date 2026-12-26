@@ -1,4 +1,5 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { emit, whenDocumentReady } from './lib/hooks';
 
 interface Comment {
 	id: number;
@@ -37,6 +38,8 @@ class CommentsIsland extends HTMLElement {
 	}
 
 	async connectedCallback() {
+		await whenDocumentReady();
+
 		if (
 			! this.config.supabase_url ||
 			! this.config.supabase_anon_key ||
@@ -49,10 +52,14 @@ class CommentsIsland extends HTMLElement {
 	}
 
 	async fetchAndRender() {
-		this.wrapper.innerHTML = `<p>${ __(
-			'Loading comments…',
-			'dm-static-interactivity'
-		) }</p>`;
+		if (
+			emit( this, 'comments:loading', { container: this.wrapper }, true )
+		) {
+			this.wrapper.innerHTML = `<p>${ __(
+				'Loading comments…',
+				'dm-static-interactivity'
+			) }</p>`;
+		}
 
 		try {
 			const start = this.page * this.perPage;
@@ -86,10 +93,16 @@ class CommentsIsland extends HTMLElement {
 			const comments: Comment[] = await response.json();
 			await this.render( comments, true );
 		} catch ( error ) {
-			this.wrapper.innerHTML = `<p>${ __(
+			const message = __(
 				'Unable to load comments.',
 				'dm-static-interactivity'
-			) }</p>`;
+			);
+			const container = this.wrapper;
+			if (
+				emit( this, 'comments:error', { message, container }, true )
+			) {
+				this.wrapper.innerHTML = `<p>${ message }</p>`;
+			}
 		}
 	}
 
@@ -139,7 +152,7 @@ class CommentsIsland extends HTMLElement {
 			}
 
 			const comments: Comment[] = await response.json();
-			this.appendComments( comments );
+			await this.appendComments( comments );
 		} catch ( error ) {
 			this.page--;
 		} finally {
@@ -147,17 +160,18 @@ class CommentsIsland extends HTMLElement {
 		}
 	}
 
-	private appendComments( comments: Comment[] ) {
+	private async appendComments( comments: Comment[] ) {
 		if ( ! this.commentList || ! this.itemTemplate ) {
 			return;
 		}
 
 		for ( const comment of comments ) {
-			const clone = this.createCommentElement( comment );
+			const clone = await this.createCommentElement( comment );
 			this.commentList.appendChild( clone );
 		}
 
 		this.updateLoadMoreButton();
+		this.announceRender( comments );
 	}
 
 	private async createCommentElement(
@@ -208,7 +222,17 @@ class CommentsIsland extends HTMLElement {
 			( el ) => ( ( el as HTMLElement ).style.display = 'none' )
 		);
 
+		emit( this, 'comments:item', { item: clone, comment } );
+
 		return clone;
+	}
+
+	private announceRender( comments: Comment[] ) {
+		emit( this, 'comments:render', {
+			comments,
+			total: this.totalComments,
+			container: this.wrapper,
+		} );
 	}
 
 	private updateCommentsCount() {
@@ -424,6 +448,8 @@ class CommentsIsland extends HTMLElement {
 
 			form.addEventListener( 'submit', this.submitComment.bind( this ) );
 		}
+
+		this.announceRender( comments );
 	}
 
 	private renderLoadMoreButton() {

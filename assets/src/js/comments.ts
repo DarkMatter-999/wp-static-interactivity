@@ -5,11 +5,15 @@ interface Comment {
 	id: number;
 	post_id: number;
 	author_name: string;
-	author_email: string;
+	author_email_hash: string | null;
 	content: string;
 	created_at: string;
 	status: string;
 }
+
+// The columns visitors may read. The database refuses `select=*`.
+const COLUMNS =
+	'id,post_id,author_name,author_email_hash,content,created_at,status';
 
 class CommentsIsland extends HTMLElement {
 	private postId: string;
@@ -65,7 +69,7 @@ class CommentsIsland extends HTMLElement {
 			const start = this.page * this.perPage;
 			const end = start + this.perPage - 1;
 
-			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
+			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?select=${ COLUMNS }&post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
 			const response = await fetch( endpoint, {
 				headers: {
 					apikey: this.config.supabase_anon_key,
@@ -126,7 +130,7 @@ class CommentsIsland extends HTMLElement {
 			const start = this.page * this.perPage;
 			const end = start + this.perPage - 1;
 
-			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
+			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?select=${ COLUMNS }&post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
 			const response = await fetch( endpoint, {
 				headers: {
 					apikey: this.config.supabase_anon_key,
@@ -181,10 +185,11 @@ class CommentsIsland extends HTMLElement {
 
 		const avatar = clone.querySelector( '.wp-block-avatar img' );
 		if ( avatar ) {
-			const emailHash = await this.hashEmail( comment.author_email );
 			(
 				avatar as HTMLImageElement
-			 ).src = `https://www.gravatar.com/avatar/${ emailHash }?d=mp&s=50&r=g`;
+			 ).src = `https://www.gravatar.com/avatar/${
+				comment.author_email_hash ?? ''
+			}?d=mp&s=50&r=g`;
 			( avatar as HTMLImageElement ).srcset = '';
 			( avatar as HTMLImageElement ).alt = comment.author_name;
 		}
@@ -357,19 +362,6 @@ class CommentsIsland extends HTMLElement {
 				);
 			}
 		}
-	}
-
-	async hashEmail( email: string ): Promise< string > {
-		if ( ! email || ! window.crypto?.subtle ) {
-			return '';
-		}
-		const encoder = new TextEncoder();
-		const data = encoder.encode( email.trim().toLowerCase() );
-		const hashBuffer = await crypto.subtle.digest( 'SHA-256', data );
-		const hashArray = Array.from( new Uint8Array( hashBuffer ) );
-		return hashArray
-			.map( ( b ) => b.toString( 16 ).padStart( 2, '0' ) )
-			.join( '' );
 	}
 
 	escapeHTML( str: string ): string {

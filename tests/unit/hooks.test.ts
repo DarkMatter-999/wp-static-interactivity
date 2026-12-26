@@ -42,7 +42,7 @@ const COMMENT = {
 	id: 1,
 	post_id: 1,
 	author_name: 'A',
-	author_email: '',
+	author_email_hash: 'abc123',
 	content: 'Hi',
 	created_at: '2026-01-01T00:00:00Z',
 	status: 'approved',
@@ -183,6 +183,30 @@ describe( 'comment hooks', () => {
 			'dmsi:comments:render',
 		] );
 		expect( document.querySelectorAll( 'li' ) ).toHaveLength( 2 );
+	} );
+
+	it( 'never asks for email addresses and takes avatars from the hash', async () => {
+		const urls: string[] = [];
+		vi.stubGlobal( 'fetch', async ( url: string ) => {
+			urls.push( url );
+			return reply( [ COMMENT ], 2 );
+		} );
+		( window as any ).dmSiCommentTemplate =
+			'<div><ol class="wp-block-comment-template"><li><div class="wp-block-avatar"><img></div></li></ol></div>';
+
+		await mount( COMMENTS );
+		document.querySelector< HTMLButtonElement >( 'button' )!.click();
+		await settle();
+
+		expect( urls ).toHaveLength( 2 );
+		for ( const url of urls ) {
+			const select = new URL( url ).searchParams.get( 'select' ) ?? '';
+			expect( select.split( ',' ) ).toContain( 'author_email_hash' );
+			expect( select.split( ',' ) ).not.toContain( 'author_email' );
+		}
+		expect( document.querySelector( 'img' )?.src ).toContain(
+			'/avatar/abc123?'
+		);
 	} );
 
 	it( 'lets a listener replace the error message', async () => {

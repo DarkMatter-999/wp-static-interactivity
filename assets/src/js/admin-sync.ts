@@ -268,7 +268,44 @@ function runHealthCheck(): void {
 		} );
 }
 
+// The async clipboard API only exists on secure (https) pages.
+async function copySql(): Promise< void > {
+	const field = document.getElementById(
+		'dm-si-schema-sql'
+	) as HTMLTextAreaElement | null;
+	const status = document.getElementById( 'dm-si-copy-sql-status' );
+
+	if ( ! field || ! status ) {
+		return;
+	}
+
+	field.select();
+
+	let copied = false;
+	try {
+		if ( window.isSecureContext ) {
+			await window.navigator.clipboard.writeText( field.value );
+			copied = true;
+		} else {
+			copied = document.execCommand( 'copy' );
+		}
+	} catch {
+		copied = false;
+	}
+
+	status.textContent = copied
+		? __( 'Copied.', 'dm-static-interactivity' )
+		: __(
+				'Press Ctrl+C to copy the selected text.',
+				'dm-static-interactivity'
+		  );
+}
+
 document.addEventListener( 'DOMContentLoaded', () => {
+	document
+		.getElementById( 'dm-si-copy-sql-btn' )
+		?.addEventListener( 'click', copySql );
+
 	const replaceBtn = document.getElementById(
 		'dm-si-replace-btn'
 	) as HTMLButtonElement | null;

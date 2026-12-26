@@ -1,6 +1,7 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { emit, whenDocumentReady } from './lib/hooks';
 import { fillResult, type SearchResult } from './lib/result-fields';
+import { searchFilters } from './lib/search-filters';
 
 class SearchIsland extends HTMLElement {
 	private template: HTMLTemplateElement | null;
@@ -120,6 +121,8 @@ class SearchIsland extends HTMLElement {
 					this.currentQuery
 				) }`;
 			}
+
+			endpoint += searchFilters( window.location.search );
 
 			const start = page * this.perPage;
 			const end = start + this.perPage - 1;

@@ -6,7 +6,7 @@ The plugin replaces the WordPress native search and comment blocks with custom w
 
 ### Features
 
-- **Supabase Full-Text Search** — PostgreSQL `tsvector` with weighted title/excerpt, prefix matching, pagination.
+- **Supabase Full-Text Search** — PostgreSQL `tsvector` with weighted title/excerpt, prefix matching, pagination. `post_type` and `category_name` in the address narrow the results.
 - **Search Suggestions** — Show recent posts when no results are found.
 - **Custom Search Slug** — Configurable URL (default `/search/`) backed by a real WordPress page.
 - **Live Comments** — Visitors read and submit comments directly via Supabase REST API.

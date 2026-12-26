@@ -423,6 +423,9 @@ class CommentsIsland extends HTMLElement {
 		);
 		if ( form ) {
 			form.removeAttribute( 'action' );
+			// Nothing is saved in the browser here, so do not offer to.
+			form.querySelector( '.comment-form-cookies-consent' )?.remove();
+
 			const nonceFields = form.querySelectorAll(
 				'input[name="_wp_unfiltered_html_comment"], input[name="_ajax_nonce"], input[name="_wp_nonce"]'
 			);

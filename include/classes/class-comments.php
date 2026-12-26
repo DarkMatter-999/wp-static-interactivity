@@ -57,6 +57,28 @@ class Comments {
 	}
 
 	/**
+	 * Run a render as a logged-out visitor.
+	 *
+	 * The copied comment form is what every visitor of a static page gets. For a
+	 * logged-in user WordPress leaves out the name and email fields, so their
+	 * comment would reach Supabase without either.
+	 *
+	 * @param callable $render Renders the markup.
+	 *
+	 * @return string
+	 */
+	private static function render_as_visitor( callable $render ) {
+		$user_id = get_current_user_id();
+		wp_set_current_user( 0 );
+
+		try {
+			return $render();
+		} finally {
+			wp_set_current_user( $user_id );
+		}
+	}
+
+	/**
 	 * Schedule the daily cron if not already scheduled.
 	 *
 	 * @return void
@@ -296,7 +318,7 @@ class Comments {
 						'postType' => get_post_type(),
 					)
 				);
-				$template_html  = $comments_block->render();
+				$template_html  = self::render_as_visitor( array( $comments_block, 'render' ) );
 			} finally {
 				add_action( 'render_block', array( $this, 'hijack_comments_block' ), 10, 2 );
 				remove_filter( 'comments_pre_query', $filter_callback );

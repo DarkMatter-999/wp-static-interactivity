@@ -25,7 +25,7 @@ function is_wp_error( $value ) {
 	return $value instanceof WP_Error;
 }
 function get_option( $name, $fallback = false ) {
-	return 'configured';
+	return $GLOBALS['si_options'][ $name ] ?? 'configured';
 }
 function wp_json_encode( $data ) {
 	return json_encode( $data );

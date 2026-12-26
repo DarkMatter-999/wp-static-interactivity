@@ -1,4 +1,6 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { commentContent } from './lib/comment-content';
+import { showFormMessage } from './lib/form-message';
 import { emit, whenDocumentReady } from './lib/hooks';
 
 interface Comment {
@@ -215,9 +217,9 @@ class CommentsIsland extends HTMLElement {
 
 		const contentEl = clone.querySelector( '.wp-block-comment-content' );
 		if ( contentEl ) {
-			contentEl.innerHTML = `<p>${ this.escapeHTML(
-				comment.content
-			).replace( /\n/g, '<br>' ) }</p>`;
+			const paragraph = document.createElement( 'p' );
+			paragraph.append( commentContent( comment.content ) );
+			contentEl.replaceChildren( paragraph );
 		}
 
 		const editLinks = clone.querySelectorAll(
@@ -284,9 +286,7 @@ class CommentsIsland extends HTMLElement {
 		const submitBtn = form.querySelector(
 			'#submit, button[type="submit"]'
 		) as HTMLButtonElement | HTMLInputElement | null;
-		const msgEl = form.querySelector(
-			'.comment-submit-msg'
-		) as HTMLElement;
+		const submitLabel = submitBtn?.value;
 
 		if ( submitBtn ) {
 			( submitBtn as HTMLButtonElement ).disabled = true;
@@ -338,39 +338,29 @@ class CommentsIsland extends HTMLElement {
 			}
 
 			form.reset();
-			if ( msgEl ) {
-				msgEl.textContent = __(
+			showFormMessage(
+				form,
+				__(
 					'Your comment has been submitted and is awaiting moderation.',
 					'dm-static-interactivity'
-				);
-				msgEl.className = 'comment-submit-msg comment-submit-success';
-			}
+				),
+				'success'
+			);
 		} catch ( error ) {
-			if ( msgEl ) {
-				msgEl.textContent = __(
+			showFormMessage(
+				form,
+				__(
 					'Failed to submit comment. Please try again.',
 					'dm-static-interactivity'
-				);
-				msgEl.className = 'comment-submit-msg comment-submit-error';
-			}
+				),
+				'error'
+			);
 		} finally {
 			if ( submitBtn ) {
 				( submitBtn as HTMLButtonElement ).disabled = false;
-				submitBtn.value = __(
-					'Post Comment',
-					'dm-static-interactivity'
-				);
+				submitBtn.value = submitLabel ?? '';
 			}
 		}
-	}
-
-	escapeHTML( str: string ): string {
-		if ( ! str ) {
-			return '';
-		}
-		const div = document.createElement( 'div' );
-		div.textContent = str;
-		return div.innerHTML;
 	}
 
 	async render( comments: Comment[] ) {

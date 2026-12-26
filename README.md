@@ -13,7 +13,7 @@ The plugin replaces the WordPress native search and comment blocks with custom w
 - **Comment Template** — Uses the active theme's comment block HTML, extracted at render time.
 - **Bidirectional Comment Sync** — Daily cron + manual sync keeps WordPress and Supabase in sync.
 - **Status Sync** — Approve, hold, spam, or trash from WordPress admin; status updates propagate to Supabase.
-- **Post Sync** — Published posts are pushed to the search index on save (async, non-blocking).
+- **Post Sync** — Published posts are pushed to the search index on save (async, non-blocking). Password-protected posts are never indexed.
 - **Static Site Ready** — All dynamic operations happen client-side; no PHP required after export.
 - **No Framework Runtime** — Vanilla web components, zero JavaScript framework overhead.
 

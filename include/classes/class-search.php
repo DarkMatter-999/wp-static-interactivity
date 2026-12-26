@@ -155,7 +155,8 @@ class Search {
 			return;
 		}
 
-		if ( 'publish' !== $post->post_status ) {
+		// Password-protected content must not reach the public index.
+		if ( 'publish' !== $post->post_status || '' !== $post->post_password ) {
 			$this->delete_post_from_supabase( $post_id );
 			return;
 		}
@@ -240,6 +241,29 @@ class Search {
 	}
 
 	/**
+	 * The posts that belong in the search index: published, without a password.
+	 *
+	 * @param int $limit  Posts to return.
+	 * @param int $offset Posts to skip.
+	 *
+	 * @return \WP_Query Holds post IDs.
+	 */
+	public static function query_indexable_posts( $limit, $offset = 0 ) {
+		return new \WP_Query(
+			array(
+				'post_type'      => self::SYNCED_POST_TYPES,
+				'post_status'    => 'publish',
+				'has_password'   => false,
+				'posts_per_page' => $limit,
+				'offset'         => $offset,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+				'fields'         => 'ids',
+			)
+		);
+	}
+
+	/**
 	 * Process a batch for the replace-index AJAX action.
 	 *
 	 * @return void
@@ -277,17 +301,7 @@ class Search {
 			}
 		}
 
-		$query = new \WP_Query(
-			array(
-				'post_type'      => self::SYNCED_POST_TYPES,
-				'post_status'    => 'publish',
-				'posts_per_page' => 50,
-				'offset'         => $offset,
-				'orderby'        => 'ID',
-				'order'          => 'ASC',
-				'fields'         => 'ids',
-			)
-		);
+		$query = self::query_indexable_posts( 50, $offset );
 
 		$post_ids = $query->posts;
 		$total    = (int) $query->found_posts;
@@ -487,6 +501,7 @@ class Search {
 				array(
 					'post_type'      => $post_type,
 					'post_status'    => 'publish',
+					'has_password'   => false,
 					'posts_per_page' => 1,
 					'meta_key'       => '_thumbnail_id', //phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- only one post is needed.
 				)

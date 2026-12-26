@@ -174,7 +174,7 @@ class Settings {
 
 		$sync_post_types = array( 'post', 'page' );
 
-		$wp_count = (int) wp_count_posts( 'post' )->publish + (int) wp_count_posts( 'page' )->publish;
+		$wp_count = (int) Search::query_indexable_posts( 1 )->found_posts;
 
 		$url = Options::supabase_url();
 		$key = Options::supabase_secret_key();

@@ -155,8 +155,9 @@ class Search {
 			return;
 		}
 
-		// Password-protected content must not reach the public index.
-		if ( 'publish' !== $post->post_status || '' !== $post->post_password ) {
+		// Password-protected content must not reach the public index, and the
+		// page that shows the results is not one.
+		if ( 'publish' !== $post->post_status || '' !== $post->post_password || self::is_search_page_post( $post ) ) {
 			$this->delete_post_from_supabase( $post_id );
 			return;
 		}
@@ -174,6 +175,17 @@ class Search {
 			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- intentional: surface sync failures since this runs in the background with no admin-visible feedback.
 			error_log( '[DM Static Interactivity] Failed to sync post ' . $post_id . ' to Supabase: ' . $response->get_error_message() );
 		}
+	}
+
+	/**
+	 * Whether a post is the page the search results are shown on.
+	 *
+	 * @param \WP_Post $post Post object.
+	 *
+	 * @return bool
+	 */
+	private static function is_search_page_post( $post ) {
+		return 'page' === $post->post_type && Options::search_slug() === $post->post_name;
 	}
 
 	/**
@@ -241,7 +253,8 @@ class Search {
 	}
 
 	/**
-	 * The posts that belong in the search index: published, without a password.
+	 * The posts that belong in the search index: published, without a password,
+	 * other than the search page.
 	 *
 	 * @param int $limit  Posts to return.
 	 * @param int $offset Posts to skip.
@@ -249,11 +262,14 @@ class Search {
 	 * @return \WP_Query Holds post IDs.
 	 */
 	public static function query_indexable_posts( $limit, $offset = 0 ) {
+		$search_page = get_page_by_path( Options::search_slug() );
+
 		return new \WP_Query(
 			array(
 				'post_type'      => self::SYNCED_POST_TYPES,
 				'post_status'    => 'publish',
 				'has_password'   => false,
+				'post__not_in'   => $search_page ? array( $search_page->ID ) : array(), // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_post__not_in -- one ID, on an admin-only query.
 				'posts_per_page' => $limit,
 				'offset'         => $offset,
 				'orderby'        => 'ID',

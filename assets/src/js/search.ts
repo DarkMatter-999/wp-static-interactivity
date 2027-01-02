@@ -1,7 +1,9 @@
 import { __, sprintf } from '@wordpress/i18n';
+import { titleWithQuery } from './lib/document-title';
 import { emit, whenDocumentReady } from './lib/hooks';
 import { fillResult, type SearchResult } from './lib/result-fields';
 import { searchFilters } from './lib/search-filters';
+import { searchRequest } from './lib/search-request';
 
 class SearchIsland extends HTMLElement {
 	private template: HTMLTemplateElement | null;
@@ -11,7 +13,6 @@ class SearchIsland extends HTMLElement {
 	private perPage: number;
 	private totalResults = 0;
 	private currentQuery = '';
-	private currentTerms: string[] = [];
 
 	constructor() {
 		super();
@@ -50,6 +51,17 @@ class SearchIsland extends HTMLElement {
 			searchInput.value = query;
 		}
 
+		// The browser writes entities out as characters, as it did the title's.
+		const format = new DOMParser().parseFromString(
+			this.config.search_title || '',
+			'text/html'
+		).body.textContent;
+		document.title = titleWithQuery(
+			document.title,
+			format || undefined,
+			query
+		);
+
 		const queryTitle = document.querySelector( '.wp-block-query-title' );
 		if (
 			queryTitle &&
@@ -63,11 +75,6 @@ class SearchIsland extends HTMLElement {
 		}
 
 		this.currentQuery = query;
-		this.currentTerms = query
-			.replace( /[^\p{L}\p{N}\s]/gu, '' )
-			.trim()
-			.split( /\s+/ )
-			.filter( Boolean );
 
 		this.showLoading();
 
@@ -103,26 +110,11 @@ class SearchIsland extends HTMLElement {
 		this.currentPage = page;
 
 		try {
-			let endpoint: string;
-
-			if ( this.currentTerms.length > 0 ) {
-				const ftsQuery = this.currentTerms
-					.map( ( t ) => t + ':*' )
-					.join( ' & ' );
-				endpoint = `${
-					this.config.supabase_url
-				}/rest/v1/search_index?select=*&search_vector=fts(simple).${ encodeURIComponent(
-					ftsQuery
-				) }`;
-			} else {
-				endpoint = `${
-					this.config.supabase_url
-				}/rest/v1/search_index?select=*&search_vector=wfts(simple).${ encodeURIComponent(
-					this.currentQuery
-				) }`;
-			}
-
-			endpoint += searchFilters( window.location.search );
+			const endpoint = `${
+				this.config.supabase_url
+			}/rest/v1/${ searchRequest( this.currentQuery ) }${ searchFilters(
+				window.location.search
+			) }`;
 
 			const start = page * this.perPage;
 			const end = start + this.perPage - 1;

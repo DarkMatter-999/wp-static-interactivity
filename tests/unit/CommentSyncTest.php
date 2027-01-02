@@ -15,7 +15,7 @@ function get_comments( $args ) {
 	return empty( $args['count'] ) ? $GLOBALS['si_comments'] : count( $GLOBALS['si_comments'] );
 }
 function get_post( $id ) {
-	return (object) array( 'post_password' => 9 === (int) $id ? 'secret' : '' );
+	return $GLOBALS['si_post'] ?? (object) array( 'post_password' => 9 === (int) $id ? 'secret' : '' );
 }
 function get_comment_meta( $id ) {
 	return $GLOBALS['si_meta'][ $id ] ?? '';

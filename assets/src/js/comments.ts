@@ -1,5 +1,6 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { commentContent } from './lib/comment-content';
+import { removeUnsavedFields } from './lib/comment-form';
 import { showFormMessage } from './lib/form-message';
 import { emit, whenDocumentReady } from './lib/hooks';
 
@@ -423,8 +424,7 @@ class CommentsIsland extends HTMLElement {
 		);
 		if ( form ) {
 			form.removeAttribute( 'action' );
-			// Nothing is saved in the browser here, so do not offer to.
-			form.querySelector( '.comment-form-cookies-consent' )?.remove();
+			removeUnsavedFields( form );
 
 			const nonceFields = form.querySelectorAll(
 				'input[name="_wp_unfiltered_html_comment"], input[name="_ajax_nonce"], input[name="_wp_nonce"]'

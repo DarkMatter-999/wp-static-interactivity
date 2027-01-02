@@ -55,6 +55,8 @@ class Assets {
 				'supabase_anon_key'  => $supabase_key,
 				'per_page'           => absint( get_option( 'posts_per_page', 10 ) ),
 				'enable_suggestions' => Options::suggestions_enabled(),
+				// The same string WordPress titles a search with.
+				'search_title'       => __( 'Search Results for &#8220;%s&#8221;' ), // phpcs:ignore WordPress.WP.I18n.MissingArgDomain, WordPress.WP.I18n.MissingTranslatorsComment -- core's own string.
 			)
 		);
 

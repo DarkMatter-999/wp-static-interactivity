@@ -44,6 +44,41 @@ class Comments {
 	}
 
 	/**
+	 * Whether a post is behind a password, whoever is looking.
+	 *
+	 * @param int $post_id Post ID.
+	 *
+	 * @return bool
+	 */
+	private static function is_password_protected( $post_id ) {
+		$post = get_post( $post_id );
+
+		return $post && '' !== $post->post_password;
+	}
+
+	/**
+	 * Run a render as a logged-out visitor.
+	 *
+	 * The copied comment form is what every visitor of a static page gets. For a
+	 * logged-in user WordPress leaves out the name and email fields, so their
+	 * comment would reach Supabase without either.
+	 *
+	 * @param callable $render Renders the markup.
+	 *
+	 * @return string
+	 */
+	private static function render_as_visitor( callable $render ) {
+		$user_id = get_current_user_id();
+		wp_set_current_user( 0 );
+
+		try {
+			return $render();
+		} finally {
+			wp_set_current_user( $user_id );
+		}
+	}
+
+	/**
 	 * Schedule the daily cron if not already scheduled.
 	 *
 	 * @return void
@@ -225,7 +260,8 @@ class Comments {
 				return $block_content;
 			}
 
-			if ( ! comments_open( $post_id ) ) {
+			// Left to WordPress, which hides them until the password is entered.
+			if ( self::is_password_protected( $post_id ) || ! comments_open( $post_id ) ) {
 				return $block_content;
 			}
 
@@ -240,19 +276,22 @@ class Comments {
 			if ( empty( $template_comments ) ) {
 				$template_comments = get_comments(
 					array(
-						'number' => 1,
+						'number' => 20,
 						'status' => 'approve',
 					)
 				);
 			}
 
-			$template_comments = array_values(
+			$template_comments = array_slice(
 				array_filter(
 					$template_comments,
 					function ( $c ) {
-						return null !== get_post( $c->comment_post_ID );
+						return null !== get_post( $c->comment_post_ID )
+							&& ! self::is_password_protected( $c->comment_post_ID );
 					}
-				)
+				),
+				0,
+				1
 			);
 
 			$filter_callback = function ( $preempt, $query ) use ( $template_comments, $post_id ) {
@@ -279,13 +318,19 @@ class Comments {
 						'postType' => get_post_type(),
 					)
 				);
-				$template_html  = $comments_block->render();
+				$template_html  = self::render_as_visitor( array( $comments_block, 'render' ) );
 			} finally {
 				add_action( 'render_block', array( $this, 'hijack_comments_block' ), 10, 2 );
 				remove_filter( 'comments_pre_query', $filter_callback );
 			}
 
-			self::$template = $template_html;
+			/**
+			 * Filters the markup the browser copies for the comments.
+			 *
+			 * @param string $template_html Rendered comments block with one sample comment.
+			 * @param int    $post_id       Post the comments belong to.
+			 */
+			self::$template = apply_filters( 'dm_si_comments_template_html', $template_html, $post_id );
 
 			ob_start();
 			?>
@@ -371,11 +416,23 @@ class Comments {
 		$total       = (int) $total_query;
 
 		$pushed = 0;
-		$batch  = array();
 		$errors = array();
 
 		foreach ( $comments as $comment ) {
 			$supabase_id = get_comment_meta( $comment->comment_ID, 'supabase_comment_id', true );
+
+			// The public key can read every approved row, so these never go there.
+			if ( self::is_password_protected( $comment->comment_post_ID ) ) {
+				if ( $supabase_id ) {
+					$response = Supabase_API::request( 'comments?id=eq.' . $supabase_id, 'DELETE' );
+					if ( is_wp_error( $response ) ) {
+						$errors[] = $response->get_error_message();
+					} else {
+						delete_comment_meta( $comment->comment_ID, 'supabase_comment_id' );
+					}
+				}
+				continue;
+			}
 
 			$status_map = array(
 				'0'            => 'pending',
@@ -387,6 +444,7 @@ class Comments {
 
 			$status = isset( $status_map[ $comment->comment_approved ] ) ? $status_map[ $comment->comment_approved ] : 'pending';
 
+			// No id: Supabase assigns them, so they cannot clash with visitors' comments.
 			$entry = array(
 				'post_id'      => $comment->comment_post_ID,
 				'author_name'  => $comment->comment_author,
@@ -397,54 +455,33 @@ class Comments {
 			);
 
 			if ( $supabase_id ) {
-				$entry['id'] = (int) $supabase_id;
-				$response    = Supabase_API::request(
-					'comments?id=eq.' . $supabase_id,
-					'PATCH',
-					$entry
-				);
+				$response = Supabase_API::request( 'comments?id=eq.' . $supabase_id, 'PATCH', $entry );
 
 				if ( is_wp_error( $response ) ) {
 					$errors[] = $response->get_error_message() . ' ' . wp_json_encode( $response->get_error_data() );
-				} elseif ( is_array( $response ) && empty( $response ) ) {
-					// The row this meta points to no longer exists remotely (e.g. the
-					// Supabase table was reset) - drop the stale reference and insert fresh.
-					delete_comment_meta( $comment->comment_ID, 'supabase_comment_id' );
-					$entry['id'] = (int) $comment->comment_ID;
-					$batch[]     = $entry;
-				} else {
-					++$pushed;
+					continue;
 				}
-			} else {
-				$entry['id'] = (int) $comment->comment_ID;
-				$batch[]     = $entry;
-			}
-		}
 
-		if ( ! empty( $batch ) ) {
-			$response = Supabase_API::request(
-				'comments',
-				'POST',
-				$batch,
-				array(
-					'Prefer' => 'resolution=merge-duplicates,return=representation',
-				)
-			);
+				if ( ! empty( $response ) ) {
+					++$pushed;
+					continue;
+				}
+
+				// The row this meta points to no longer exists remotely (e.g. the
+				// Supabase table was reset) - drop the stale reference and insert fresh.
+				delete_comment_meta( $comment->comment_ID, 'supabase_comment_id' );
+			}
+
+			// One row per request, so the returned id belongs to this comment.
+			$response = Supabase_API::request( 'comments', 'POST', $entry );
 
 			if ( is_wp_error( $response ) ) {
 				$errors[] = $response->get_error_message() . ' ' . wp_json_encode( $response->get_error_data() );
-			} elseif ( is_array( $response ) ) {
-				foreach ( $response as $item ) {
-					if ( isset( $item['id'] ) ) {
-						$wp_comment = get_comment( (int) $item['id'] );
-						if ( $wp_comment ) {
-							update_comment_meta( (int) $item['id'], 'supabase_comment_id', $item['id'] );
-						}
-					}
-				}
-				$pushed += count( $response );
+			} elseif ( isset( $response[0]['id'] ) ) {
+				update_comment_meta( $comment->comment_ID, 'supabase_comment_id', $response[0]['id'] );
+				++$pushed;
 			} else {
-				$errors[] = 'Unexpected response from Supabase (no rows returned - check that the secret key is the service_role key, and that the `id` column allows explicit inserts).';
+				$errors[] = 'Unexpected response from Supabase (no rows returned - check that the secret key is the service_role key).';
 			}
 		}
 

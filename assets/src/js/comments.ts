@@ -1,14 +1,22 @@
 import { __, _n, sprintf } from '@wordpress/i18n';
+import { commentContent } from './lib/comment-content';
+import { removeUnsavedFields } from './lib/comment-form';
+import { showFormMessage } from './lib/form-message';
+import { emit, whenDocumentReady } from './lib/hooks';
 
 interface Comment {
 	id: number;
 	post_id: number;
 	author_name: string;
-	author_email: string;
+	author_email_hash: string | null;
 	content: string;
 	created_at: string;
 	status: string;
 }
+
+// The columns visitors may read. The database refuses `select=*`.
+const COLUMNS =
+	'id,post_id,author_name,author_email_hash,content,created_at,status';
 
 class CommentsIsland extends HTMLElement {
 	private postId: string;
@@ -37,6 +45,8 @@ class CommentsIsland extends HTMLElement {
 	}
 
 	async connectedCallback() {
+		await whenDocumentReady();
+
 		if (
 			! this.config.supabase_url ||
 			! this.config.supabase_anon_key ||
@@ -49,16 +59,20 @@ class CommentsIsland extends HTMLElement {
 	}
 
 	async fetchAndRender() {
-		this.wrapper.innerHTML = `<p>${ __(
-			'Loading comments…',
-			'dm-static-interactivity'
-		) }</p>`;
+		if (
+			emit( this, 'comments:loading', { container: this.wrapper }, true )
+		) {
+			this.wrapper.innerHTML = `<p>${ __(
+				'Loading comments…',
+				'dm-static-interactivity'
+			) }</p>`;
+		}
 
 		try {
 			const start = this.page * this.perPage;
 			const end = start + this.perPage - 1;
 
-			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
+			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?select=${ COLUMNS }&post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
 			const response = await fetch( endpoint, {
 				headers: {
 					apikey: this.config.supabase_anon_key,
@@ -86,10 +100,16 @@ class CommentsIsland extends HTMLElement {
 			const comments: Comment[] = await response.json();
 			await this.render( comments, true );
 		} catch ( error ) {
-			this.wrapper.innerHTML = `<p>${ __(
+			const message = __(
 				'Unable to load comments.',
 				'dm-static-interactivity'
-			) }</p>`;
+			);
+			const container = this.wrapper;
+			if (
+				emit( this, 'comments:error', { message, container }, true )
+			) {
+				this.wrapper.innerHTML = `<p>${ message }</p>`;
+			}
 		}
 	}
 
@@ -113,7 +133,7 @@ class CommentsIsland extends HTMLElement {
 			const start = this.page * this.perPage;
 			const end = start + this.perPage - 1;
 
-			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
+			const endpoint = `${ this.config.supabase_url }/rest/v1/comments?select=${ COLUMNS }&post_id=eq.${ this.postId }&status=eq.approved&order=created_at.asc`;
 			const response = await fetch( endpoint, {
 				headers: {
 					apikey: this.config.supabase_anon_key,
@@ -139,7 +159,7 @@ class CommentsIsland extends HTMLElement {
 			}
 
 			const comments: Comment[] = await response.json();
-			this.appendComments( comments );
+			await this.appendComments( comments );
 		} catch ( error ) {
 			this.page--;
 		} finally {
@@ -147,17 +167,18 @@ class CommentsIsland extends HTMLElement {
 		}
 	}
 
-	private appendComments( comments: Comment[] ) {
+	private async appendComments( comments: Comment[] ) {
 		if ( ! this.commentList || ! this.itemTemplate ) {
 			return;
 		}
 
 		for ( const comment of comments ) {
-			const clone = this.createCommentElement( comment );
+			const clone = await this.createCommentElement( comment );
 			this.commentList.appendChild( clone );
 		}
 
 		this.updateLoadMoreButton();
+		this.announceRender( comments );
 	}
 
 	private async createCommentElement(
@@ -167,10 +188,11 @@ class CommentsIsland extends HTMLElement {
 
 		const avatar = clone.querySelector( '.wp-block-avatar img' );
 		if ( avatar ) {
-			const emailHash = await this.hashEmail( comment.author_email );
 			(
 				avatar as HTMLImageElement
-			 ).src = `https://www.gravatar.com/avatar/${ emailHash }?d=mp&s=50&r=g`;
+			 ).src = `https://www.gravatar.com/avatar/${
+				comment.author_email_hash ?? ''
+			}?d=mp&s=50&r=g`;
 			( avatar as HTMLImageElement ).srcset = '';
 			( avatar as HTMLImageElement ).alt = comment.author_name;
 		}
@@ -196,9 +218,9 @@ class CommentsIsland extends HTMLElement {
 
 		const contentEl = clone.querySelector( '.wp-block-comment-content' );
 		if ( contentEl ) {
-			contentEl.innerHTML = `<p>${ this.escapeHTML(
-				comment.content
-			).replace( /\n/g, '<br>' ) }</p>`;
+			const paragraph = document.createElement( 'p' );
+			paragraph.append( commentContent( comment.content ) );
+			contentEl.replaceChildren( paragraph );
 		}
 
 		const editLinks = clone.querySelectorAll(
@@ -208,7 +230,17 @@ class CommentsIsland extends HTMLElement {
 			( el ) => ( ( el as HTMLElement ).style.display = 'none' )
 		);
 
+		emit( this, 'comments:item', { item: clone, comment } );
+
 		return clone;
+	}
+
+	private announceRender( comments: Comment[] ) {
+		emit( this, 'comments:render', {
+			comments,
+			total: this.totalComments,
+			container: this.wrapper,
+		} );
 	}
 
 	private updateCommentsCount() {
@@ -255,9 +287,7 @@ class CommentsIsland extends HTMLElement {
 		const submitBtn = form.querySelector(
 			'#submit, button[type="submit"]'
 		) as HTMLButtonElement | HTMLInputElement | null;
-		const msgEl = form.querySelector(
-			'.comment-submit-msg'
-		) as HTMLElement;
+		const submitLabel = submitBtn?.value;
 
 		if ( submitBtn ) {
 			( submitBtn as HTMLButtonElement ).disabled = true;
@@ -309,52 +339,29 @@ class CommentsIsland extends HTMLElement {
 			}
 
 			form.reset();
-			if ( msgEl ) {
-				msgEl.textContent = __(
+			showFormMessage(
+				form,
+				__(
 					'Your comment has been submitted and is awaiting moderation.',
 					'dm-static-interactivity'
-				);
-				msgEl.className = 'comment-submit-msg comment-submit-success';
-			}
+				),
+				'success'
+			);
 		} catch ( error ) {
-			if ( msgEl ) {
-				msgEl.textContent = __(
+			showFormMessage(
+				form,
+				__(
 					'Failed to submit comment. Please try again.',
 					'dm-static-interactivity'
-				);
-				msgEl.className = 'comment-submit-msg comment-submit-error';
-			}
+				),
+				'error'
+			);
 		} finally {
 			if ( submitBtn ) {
 				( submitBtn as HTMLButtonElement ).disabled = false;
-				submitBtn.value = __(
-					'Post Comment',
-					'dm-static-interactivity'
-				);
+				submitBtn.value = submitLabel ?? '';
 			}
 		}
-	}
-
-	async hashEmail( email: string ): Promise< string > {
-		if ( ! email || ! window.crypto?.subtle ) {
-			return '';
-		}
-		const encoder = new TextEncoder();
-		const data = encoder.encode( email.trim().toLowerCase() );
-		const hashBuffer = await crypto.subtle.digest( 'SHA-256', data );
-		const hashArray = Array.from( new Uint8Array( hashBuffer ) );
-		return hashArray
-			.map( ( b ) => b.toString( 16 ).padStart( 2, '0' ) )
-			.join( '' );
-	}
-
-	escapeHTML( str: string ): string {
-		if ( ! str ) {
-			return '';
-		}
-		const div = document.createElement( 'div' );
-		div.textContent = str;
-		return div.innerHTML;
 	}
 
 	async render( comments: Comment[] ) {
@@ -417,6 +424,8 @@ class CommentsIsland extends HTMLElement {
 		);
 		if ( form ) {
 			form.removeAttribute( 'action' );
+			removeUnsavedFields( form );
+
 			const nonceFields = form.querySelectorAll(
 				'input[name="_wp_unfiltered_html_comment"], input[name="_ajax_nonce"], input[name="_wp_nonce"]'
 			);
@@ -424,6 +433,8 @@ class CommentsIsland extends HTMLElement {
 
 			form.addEventListener( 'submit', this.submitComment.bind( this ) );
 		}
+
+		this.announceRender( comments );
 	}
 
 	private renderLoadMoreButton() {

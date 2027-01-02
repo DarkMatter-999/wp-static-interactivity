@@ -41,17 +41,28 @@ class Assets {
 		$supabase_url = Options::supabase_url();
 		$supabase_key = Options::supabase_publishable_key();
 
+		/**
+		 * Filters the settings passed to the front-end scripts. They are visible
+		 * to every visitor, so never add a secret.
+		 *
+		 * @param array $settings Setting name => value.
+		 */
+		$settings = apply_filters(
+			'dm_si_client_settings',
+			array(
+				'search_slug'        => $search_slug,
+				'supabase_url'       => untrailingslashit( $supabase_url ),
+				'supabase_anon_key'  => $supabase_key,
+				'per_page'           => absint( get_option( 'posts_per_page', 10 ) ),
+				'enable_suggestions' => Options::suggestions_enabled(),
+				// The same string WordPress titles a search with.
+				'search_title'       => __( 'Search Results for &#8220;%s&#8221;' ), // phpcs:ignore WordPress.WP.I18n.MissingArgDomain, WordPress.WP.I18n.MissingTranslatorsComment -- core's own string.
+			)
+		);
+
 		wp_add_inline_script(
 			'dm-si-settings',
-			'window.dmSISettings = ' . wp_json_encode(
-				array(
-					'search_slug'        => $search_slug,
-					'supabase_url'       => untrailingslashit( $supabase_url ),
-					'supabase_anon_key'  => $supabase_key,
-					'per_page'           => absint( get_option( 'posts_per_page', 10 ) ),
-					'enable_suggestions' => Options::suggestions_enabled(),
-				)
-			) . ';',
+			'window.dmSISettings = ' . wp_json_encode( $settings ) . ';',
 			'before'
 		);
 

@@ -64,6 +64,7 @@ class Options {
 	 * @return bool
 	 */
 	public static function suggestions_enabled() {
-		return get_option( 'dm_si_enable_suggestions', false );
+		// Stored as '1' or ''; the browser needs a real boolean.
+		return (bool) get_option( 'dm_si_enable_suggestions', false );
 	}
 }
